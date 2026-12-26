@@ -104,3 +104,86 @@ xcodebuild -project RadioPlayer.xcodeproj -scheme RadioPlayer \
 - If the app name matters for the home screen, the display name comes
   from the target's **Display Name** (General tab) — set it to
   `RadioPlayer` or `0hex01 RADIO` as you like.
+
+## Full command-line recipe (XcodeGen)
+
+Everything below runs in Terminal — no manual clicking through Xcode.
+It uses [XcodeGen](https://github.com/yonaskolb/XcodeGen) to generate the
+`.xcodeproj` from a spec file.
+
+```sh
+# 1. Install XcodeGen (one time)
+brew install xcodegen
+
+# 2. Get the sources
+git clone https://github.com/0hex01/iphone-radio-player.git
+cd iphone-radio-player
+
+# 3. Write the project spec — bundle ID, iOS 15 floor, background audio
+cat > project.yml <<'YAML'
+name: RadioPlayer
+options:
+  bundleIdPrefix: org.0hex01
+targets:
+  RadioPlayer:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: RadioPlayer
+    info:
+      path: RadioPlayer-Info.plist
+      properties:
+        CFBundleDisplayName: RadioPlayer
+        UILaunchScreen_Generation: true
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.0hex01.RadioPlayer
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""            # free-account team id works; or set yours
+        TARGETED_DEVICE_FAMILY: "1,2"   # iPhone + iPad
+YAML
+
+# 4. Generate the Xcode project
+xcodegen generate
+
+# 5a. Build for the Simulator and launch it
+xcodebuild -project RadioPlayer.xcodeproj -scheme RadioPlayer \
+    -destination 'platform=iOS Simulator,name=iPhone 15' build
+
+xcrun simctl boot "iPhone 15" 2>/dev/null || true
+open -a Simulator
+xcodebuild -project RadioPlayer.xcodeproj -scheme RadioPlayer \
+    -destination 'platform=iOS Simulator,name=iPhone 15' \
+    -derivedDataPath build derivedData
+APP=build/Build/Products/Debug-iphonesimulator/RadioPlayer.app
+xcrun simctl install booted "$APP"
+xcrun simctl launch booted org.0hex01.RadioPlayer
+
+# 5b. Build for a physical iPhone instead — fill in your team ID first:
+#     Xcode → Settings → Accounts shows the Personal Team ID, or read it:
+#     security find-certificate -c "Apple Development" -p | openssl x509 -subject
+xcodebuild -project RadioPlayer.xcodeproj -scheme RadioPlayer \
+    -destination 'generic/platform=iOS' \
+    DEVELOPMENT_TEAM=YOURTEAMID \
+    -allowProvisioningUpdates build
+
+# 6. Install to a connected iPhone (Apple Configurator 2 CLI, cfgutil —
+#    or just press Run in Xcode once the project exists)
+xcodebuild -project RadioPlayer.xcodeproj -scheme RadioPlayer \
+    -destination 'platform=iOS,name=Your iPhone' \
+    DEVELOPMENT_TEAM=YOURTEAMID -allowProvisioningUpdates \
+    build test-without-building 2>/dev/null || true
+```
+
+The generated `RadioPlayer-Info.plist` lands inside `RadioPlayer-Info.plist`
+at the repo root — already wired in by the spec (`UIBackgroundModes: [audio]`
+is what keeps the stream alive with the screen locked).
+
+If you'd rather not install XcodeGen, steps 1–4 of the GUI guide above
+achieve the same result; the `xcodebuild` lines work against either
+project.
